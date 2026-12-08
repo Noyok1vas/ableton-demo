@@ -20,6 +20,9 @@ Outputs:
   wLine   that line's weight, 0..1
   dFaint  distance to the nearest faint (TEXTURE) line, mm
   wFaint  its weight
+  psi     the main vibration, signed, peak 1 inside the body (newer exports)
+  dZero   distance to psi = 0, mm: continuous lines, no loose ends
+  gZero   that zero line's strength, 0..1
   lines   the main lines as Rhino lines, mm, for preview or engraving
   faint   the faint lines
   info    a short summary string
@@ -37,7 +40,7 @@ except NameError:
     scale = None
 s = float(scale) if scale else 10.0
 
-pts = dLine = wLine = dFaint = wFaint = lines = faint = None
+pts = dLine = wLine = dFaint = wFaint = psi = dZero = gZero = lines = faint = None
 count = 0
 info = ""
 
@@ -75,10 +78,16 @@ else:
                 return [data[base + c] * s if data[base + c] < no_line else no_line for c in order]
             return [data[base + c] for c in order]
 
-        dLine = channel(0, True)
-        wLine = channel(1, False)
-        dFaint = channel(2, True)
-        wFaint = channel(3, False)
+        names = list(meta["channels"])
+        def named(n, mm):
+            return channel(names.index(n), mm) if n in names else None
+        dLine = named("dLine", True)
+        wLine = named("wLine", False)
+        dFaint = named("dFaint", True)
+        wFaint = named("wFaint", False)
+        psi = named("psi", False)
+        dZero = named("dZero", True)
+        gZero = named("gZero", False)
         count = res
 
         def as_lines(flat, stride):

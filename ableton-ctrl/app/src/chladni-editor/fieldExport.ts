@@ -15,6 +15,11 @@
  *   wLine   that line's weight (mode cross-fade × copy weight), 0..1
  *   dFaint  distance to the nearest faint (TEXTURE) line
  *   wFaint  its weight
+ *   psi     the main vibration itself, signed, peak |psi| = 1 inside the body
+ *   dZero   distance to psi = 0 (the same lines, but as one smooth field's zero set:
+ *           continuous, no loose ends; TWIST / SPREAD / copies are not applied)
+ *   gZero   that zero line's strength, 0..1 (|grad psi| there, normalised): weak,
+ *           glancing lines fade, strong ones stay
  *
  * Distances are exact to the nearest segment, found by seeding each segment's
  * cells and sweeping nearest-segment ids across the grid twice (8SSEDT).
@@ -24,7 +29,7 @@
 import { SAND_TUNING, trace, type Figure } from '../chladni2/sand.ts'
 import { buildShape, type ShapeParams } from './shape.ts'
 
-export const FIELD_CHANNELS = ['dLine', 'wLine', 'dFaint', 'wFaint'] as const
+export const FIELD_CHANNELS = ['dLine', 'wLine', 'dFaint', 'wFaint', 'psi', 'dZero', 'gZero'] as const
 export const NO_LINE = 1000
 
 export type FieldOptions = {
@@ -207,15 +212,69 @@ function distanceField(segs: Segments, res: number, span: number, d: Float32Arra
   }
 }
 
-/** A shape as the four channels above. */
+/** The main sets' ψ summed by weight, in figure units (body radius × size). */
+function mainPsi(fig: Figure): (x: number, y: number) => number {
+  const main = fig.lines.filter((l) => !l.faint && l.weight > 0)
+  return (x, y) => {
+    let p = 0
+    for (const l of main) p += l.weight * l.psi(x / fig.size, y / fig.size)
+    return p
+  }
+}
+
+/** ψ's zero set inside the body, as weighted segments: weight = |∇ψ| there,
+    normalised so the strongest lines sit at 1. */
+function zeroSegments(psi: (x: number, y: number) => number, bodyR: number, span: number, cells: number): Segments {
+  const raw = trace(psi, span, cells)
+  const e = (2 * span) / cells / 4
+  const out: Segments = []
+  const grads: number[] = []
+  for (let s = 0; s < raw.length; s += 4) {
+    const mx = (raw[s] + raw[s + 2]) / 2
+    const my = (raw[s + 1] + raw[s + 3]) / 2
+    if (Math.hypot(mx, my) > bodyR) continue
+    const gx = (psi(mx + e, my) - psi(mx - e, my)) / (2 * e)
+    const gy = (psi(mx, my + e) - psi(mx, my - e)) / (2 * e)
+    const g = Math.hypot(gx, gy)
+    grads.push(g)
+    out.push(raw[s], raw[s + 1], raw[s + 2], raw[s + 3], g)
+  }
+  if (grads.length) {
+    const ref = grads.slice().sort((a, b) => a - b)[Math.floor(grads.length * 0.8)] || 1
+    for (let k = 4; k < out.length; k += SEG) out[k] = Math.min(1, out[k] / ref)
+  }
+  return out
+}
+
+/** A shape as the channels above. */
 export function padField(shape: ShapeParams, opts: FieldOptions = {}): PadField {
   const res = opts.res ?? 256
   const span = opts.span ?? 1.6
-  const { line, faint } = figureSegments(buildShape(shape), opts.traceCells ?? 260)
+  const fig = buildShape(shape)
+  const { line, faint } = figureSegments(fig, opts.traceCells ?? 260)
   const plane = res * res
   const data = new Float32Array(plane * FIELD_CHANNELS.length)
-  distanceField(line, res, span, data.subarray(0, plane), data.subarray(plane, 2 * plane))
-  distanceField(faint, res, span, data.subarray(2 * plane, 3 * plane), data.subarray(3 * plane, 4 * plane))
+  const ch = (i: number) => data.subarray(i * plane, (i + 1) * plane)
+  distanceField(line, res, span, ch(0), ch(1))
+  distanceField(faint, res, span, ch(2), ch(3))
+
+  // ψ itself, normalised inside the body.
+  const psi = mainPsi(fig)
+  const bodyR = fig.size
+  const h = (2 * span) / res
+  const out = ch(4)
+  let peak = 0
+  for (let j = 0; j < res; j++) {
+    const y = -span + (j + 0.5) * h
+    for (let i = 0; i < res; i++) {
+      const x = -span + (i + 0.5) * h
+      const v = psi(x, y)
+      out[j * res + i] = v
+      if (Math.hypot(x, y) <= bodyR) peak = Math.max(peak, Math.abs(v))
+    }
+  }
+  if (peak > 0) for (let c = 0; c < plane; c++) out[c] /= peak
+  distanceField(zeroSegments(psi, bodyR, span, opts.traceCells ?? 260), res, span, ch(5), ch(6))
   return { res, span, data, line, faint }
 }
 
