@@ -191,7 +191,7 @@ class GrainBuffer {
 // ── Tracing ──────────────────────────────────────────────────────────────
 
 /** Line pieces (x0, y0, x1, y1, …) of ψ = 0 on a `cells`² grid over ±reach. */
-function trace(psi: Field, reach: number, cells: number): Float32Array {
+export function trace(psi: Field, reach: number, cells: number): Float32Array {
   const n = cells + 1
   const h = (2 * reach) / cells
   const v = new Float32Array(n * n)

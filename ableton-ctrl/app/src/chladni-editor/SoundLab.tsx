@@ -10,6 +10,7 @@ import { Inspector } from './Inspector.tsx'
 import { ARTIST_KITS } from './library.ts'
 import { LibraryPane, type LibraryCategory } from './LibraryPane.tsx'
 import { RackStrip } from './RackStrip.tsx'
+import { fieldPayload, padField } from './fieldExport.ts'
 import '../sound-intent/sound-intent.css'
 import './chladni-editor.css'
 import './lab.css'
@@ -64,6 +65,8 @@ export function SoundLab() {
   const [category, setCategory] = useState<LibraryCategory>(() => categoryOf(kitId))
   const [sending, setSending] = useState(false)
   const [keptFlash, setKeptFlash] = useState(false)
+  const [ghWord, setGhWord] = useState('SEND TO GH')
+  const ghTimer = useRef(0)
 
   const slot = rack[target]
   const index = SOUND_VOICES.indexOf(target)
@@ -77,6 +80,7 @@ export function SoundLab() {
     () => () => {
       window.clearTimeout(sendTimer.current)
       window.clearTimeout(saveTimer.current)
+      window.clearTimeout(ghTimer.current)
     },
     [],
   )
@@ -94,6 +98,25 @@ export function SoundLab() {
     setSending(true)
     window.clearTimeout(sendTimer.current)
     sendTimer.current = window.setTimeout(() => setSending(false), 700)
+  }
+
+  // The figure's lines as a distance field, written for Grasshopper by the
+  // dev server (vite.config.ts, /__pad/field). A build has no such endpoint.
+  const sendToGh = async () => {
+    if (!slot) return
+    setGhWord('SENDING')
+    window.clearTimeout(ghTimer.current)
+    let word = 'SENT'
+    try {
+      const name = `${kitName}-${String(index + 1).padStart(2, '0')}-${voice}`.toLowerCase()
+      const body = JSON.stringify(fieldPayload(name, shape, padField(shape)))
+      const res = await fetch('/__pad/field', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body })
+      if (!res.ok) word = 'GH FAILED'
+    } catch {
+      word = 'NO DEV SERVER'
+    }
+    setGhWord(word)
+    ghTimer.current = window.setTimeout(() => setGhWord('SEND TO GH'), 1400)
   }
 
   const holdWord = sending ? 'SENDING' : held ? 'COMMITTED' : 'LOCAL'
@@ -119,6 +142,16 @@ export function SoundLab() {
           </span>
           <button type="button" className="lab-save" onClick={save} onKeyUp={swallowSpace}>
             {keptFlash ? 'KEPT' : 'SAVE KIT'}
+          </button>
+          <button
+            type="button"
+            className="lab-save"
+            onClick={sendToGh}
+            onKeyUp={swallowSpace}
+            disabled={!slot}
+            title="Write this figure's lines as a distance field for Grasshopper (dev server only)."
+          >
+            {ghWord}
           </button>
           <button
             type="button"

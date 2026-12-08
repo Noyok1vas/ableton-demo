@@ -1,4 +1,5 @@
-import { writeFileSync } from 'node:fs'
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -70,6 +71,65 @@ function benchSave(): Plugin {
   }
 }
 
+/**
+ * The Sound Laboratory's SEND TO GH: writes the shape's distance field
+ * (chladni-editor/fieldExport.ts) for Grasshopper to read. Dev server only.
+ * Files go to PAD_FIELD_DIR, or pad-fields/ beside this config: <name>.field.bin
+ * and .json, and the same again as latest.* — the .bin first, the .json last,
+ * so a Grasshopper watching latest.field.json reads a whole pair.
+ */
+function padFieldExport(): Plugin {
+  const dir = resolve(process.env.PAD_FIELD_DIR ?? fileURLToPath(new URL('./pad-fields', import.meta.url)))
+  const write = (file: string, data: string | Buffer) => {
+    const tmp = `${file}.tmp`
+    writeFileSync(tmp, data)
+    renameSync(tmp, file)
+  }
+  return {
+    name: 'pad-field-export',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use('/__pad/field', (req, res) => {
+        if (req.method !== 'POST') {
+          res.statusCode = 405
+          res.end('POST only')
+          return
+        }
+        const chunks: Buffer[] = []
+        let size = 0
+        req.on('data', (chunk: Buffer) => {
+          size += chunk.length
+          if (size > 64 * 1024 * 1024) req.destroy()
+          else chunks.push(chunk)
+        })
+        req.on('end', () => {
+          try {
+            const raw = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+              name?: unknown
+              meta?: unknown
+              bin?: unknown
+            }
+            if (typeof raw.bin !== 'string' || typeof raw.meta !== 'object' || raw.meta === null) {
+              throw new Error('needs meta and bin')
+            }
+            const name = String(raw.name ?? 'field').replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 64) || 'field'
+            const bin = Buffer.from(raw.bin, 'base64')
+            const json = JSON.stringify(raw.meta)
+            mkdirSync(dir, { recursive: true })
+            for (const stem of [name, 'latest']) write(join(dir, `${stem}.field.bin`), bin)
+            for (const stem of [name, 'latest']) write(join(dir, `${stem}.field.json`), json)
+            res.setHeader('Content-Type', 'application/json')
+            res.end(JSON.stringify({ dir, name }))
+          } catch (err) {
+            res.statusCode = 400
+            res.end(String(err))
+          }
+        })
+      })
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [react(), benchSave()],
+  plugins: [react(), benchSave(), padFieldExport()],
 })
