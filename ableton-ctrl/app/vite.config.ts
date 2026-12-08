@@ -126,6 +126,40 @@ function padFieldExport(): Plugin {
           }
         })
       })
+      server.middlewares.use('/__pad/kit', (req, res) => {
+        if (req.method !== 'POST') {
+          res.statusCode = 405
+          res.end('POST only')
+          return
+        }
+        let body = ''
+        req.on('data', (chunk) => {
+          body += chunk
+          if (body.length > 64 * 1024) req.destroy()
+        })
+        req.on('end', () => {
+          try {
+            const raw = JSON.parse(body) as { kit?: unknown; pads?: unknown }
+            if (!Array.isArray(raw.pads)) throw new Error('needs pads')
+            const kit = String(raw.kit ?? 'kit').replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 64) || 'kit'
+            const pads = raw.pads.map((p) => {
+              if (p === null) return null
+              const { slot, voice, name } = p as Record<string, unknown>
+              const stem = String(name).replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 64)
+              return { slot: Number(slot), voice: String(voice), json: `${stem}.field.json` }
+            })
+            const json = JSON.stringify({ version: 1, kit, sentAt: new Date().toISOString(), pads })
+            mkdirSync(dir, { recursive: true })
+            write(join(dir, `${kit}.kit.json`), json)
+            write(join(dir, 'latest.kit.json'), json)
+            res.setHeader('Content-Type', 'application/json')
+            res.end(JSON.stringify({ dir, kit }))
+          } catch (err) {
+            res.statusCode = 400
+            res.end(String(err))
+          }
+        })
+      })
     },
   }
 }

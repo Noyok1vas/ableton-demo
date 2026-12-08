@@ -66,6 +66,7 @@ export function SoundLab() {
   const [sending, setSending] = useState(false)
   const [keptFlash, setKeptFlash] = useState(false)
   const [ghWord, setGhWord] = useState('SEND TO GH')
+  const [kitWord, setKitWord] = useState('SEND KIT TO GH')
   const ghTimer = useRef(0)
 
   const slot = rack[target]
@@ -119,6 +120,42 @@ export function SoundLab() {
     ghTimer.current = window.setTimeout(() => setGhWord('SEND TO GH'), 1400)
   }
 
+  // All eight slots at once, in pad order, then a kit manifest naming them —
+  // written last, so a Grasshopper watching latest.kit.json reads a whole kit.
+  const sendKitToGh = async () => {
+    setKitWord('SENDING')
+    window.clearTimeout(ghTimer.current)
+    let word = 'KIT SENT'
+    try {
+      const kit = kitName.toLowerCase()
+      const pads: ({ slot: number; voice: string; name: string } | null)[] = []
+      for (const [i, id] of SOUND_VOICES.entries()) {
+        const kept = rack[id]
+        const label = labels[id]?.toUpperCase() ?? id.toUpperCase()
+        if (!kept) {
+          pads.push(null)
+          continue
+        }
+        const name = `${kit}-${String(i + 1).padStart(2, '0')}-${label}`.toLowerCase()
+        const body = JSON.stringify(fieldPayload(name, kept.shape, padField(kept.shape)))
+        const res = await fetch('/__pad/field', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body })
+        if (!res.ok) throw new Error('field')
+        const { name: stem } = (await res.json()) as { name: string }
+        pads.push({ slot: i + 1, voice: label, name: stem })
+      }
+      const res = await fetch('/__pad/kit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kit, pads }),
+      })
+      if (!res.ok) word = 'GH FAILED'
+    } catch {
+      word = 'GH FAILED'
+    }
+    setKitWord(word)
+    ghTimer.current = window.setTimeout(() => setKitWord('SEND KIT TO GH'), 1600)
+  }
+
   const holdWord = sending ? 'SENDING' : held ? 'COMMITTED' : 'LOCAL'
 
   return (
@@ -152,6 +189,15 @@ export function SoundLab() {
             title="Write this figure's lines as a distance field for Grasshopper (dev server only)."
           >
             {ghWord}
+          </button>
+          <button
+            type="button"
+            className="lab-save"
+            onClick={sendKitToGh}
+            onKeyUp={swallowSpace}
+            title="Write all eight slots' fields and a kit manifest for Grasshopper (dev server only)."
+          >
+            {kitWord}
           </button>
           <button
             type="button"
