@@ -8,13 +8,31 @@
  *   node ableton-ctrl/pi/serve.mjs            127.0.0.1:4173
  *   EPHNIM_PORT=8080 EPHNIM_HOST=0.0.0.0 ...  (e.g. to open it from the Mac)
  *
+ * It also keeps the device's copy of what the instrument remembers (saved
+ * patterns and the rest of the app's `drumsynth.v1.*` storage) at
+ * /__ephnim/store — see app/src/deviceStore.ts. The file lives in
+ * ~/.local/state/ephnim/store.json, outside the repo and the build, so a
+ * reboot, `ephnim update` or a new browser profile never wipes it.
+ *
  * Run by systemd as ephnim-web.service (see ./ephnim), which restarts it if
  * it ever exits. It exits on purpose when there is no build yet, so the
  * service keeps retrying until `ephnim update` has produced one.
  */
 import { createServer } from 'node:http'
 import { execFile } from 'node:child_process'
-import { createReadStream, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
+import {
+  closeSync,
+  createReadStream,
+  existsSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
+import { homedir } from 'node:os'
 import { extname, join, normalize, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -61,6 +79,108 @@ function exitToDesktop() {
   execFile('pkill', ['-f', '--', '--user-data-dir=.*/ephnim/chromium'], () => {})
 }
 
+// ── Device store ────────────────────────────────────────────────────────
+
+const STATE = join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local', 'state'), 'ephnim')
+const STORE = process.env.EPHNIM_STORE ?? join(STATE, 'store.json')
+const STORE_MAX_BYTES = 8 * 1024 * 1024
+const STORE_PREFIX = 'drumsynth.v1.'
+
+function readStore() {
+  try {
+    return readFileSync(STORE, 'utf8')
+  } catch {
+    return '{}'
+  }
+}
+
+/** Write the store so a power cut leaves either the old file or the new one:
+    a temp file, synced, renamed over the old one, then the folder synced. */
+function writeStore(text) {
+  mkdirSync(STATE, { recursive: true })
+  const tmp = `${STORE}.tmp`
+  const fd = openSync(tmp, 'w')
+  try {
+    writeFileSync(fd, text)
+    fsyncSync(fd)
+  } finally {
+    closeSync(fd)
+  }
+  // The previous version is kept beside it, just in case.
+  if (existsSync(STORE)) renameSync(STORE, `${STORE}.bak`)
+  renameSync(tmp, STORE)
+  const dir = openSync(STATE, 'r')
+  try {
+    fsyncSync(dir)
+  } finally {
+    closeSync(dir)
+  }
+}
+
+/** Only an object of `drumsynth.v1.*` strings is kept; null if it isn't one. */
+function validStore(body) {
+  let data
+  try {
+    data = JSON.parse(body)
+  } catch {
+    return null
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null
+  const out = {}
+  for (const [key, value] of Object.entries(data)) {
+    if (key.startsWith(STORE_PREFIX) && typeof value === 'string') out[key] = value
+  }
+  return out
+}
+
+function handleStore(req, res) {
+  // Same rule as /__ephnim/desktop: only the app's own requests carry this
+  // header, and a page elsewhere can't add it without a preflight.
+  if (req.headers['x-ephnim'] !== '1') {
+    res.writeHead(403).end()
+    return
+  }
+  if (req.method === 'GET') {
+    const text = readStore()
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+    })
+    res.end(text)
+    return
+  }
+  if (req.method !== 'PUT') {
+    res.writeHead(405, { Allow: 'GET, PUT' }).end()
+    return
+  }
+  const chunks = []
+  let size = 0
+  let tooBig = false
+  req.on('data', (chunk) => {
+    size += chunk.length
+    if (size > STORE_MAX_BYTES) tooBig = true
+    else chunks.push(chunk)
+  })
+  req.on('end', () => {
+    if (tooBig) {
+      res.writeHead(413).end()
+      return
+    }
+    const data = validStore(Buffer.concat(chunks).toString('utf8'))
+    if (!data) {
+      res.writeHead(400).end()
+      return
+    }
+    try {
+      writeStore(JSON.stringify(data))
+      res.writeHead(204).end()
+    } catch (err) {
+      console.error(`ephnim-web: could not save the store: ${err.message}`)
+      res.writeHead(500).end()
+    }
+  })
+}
+
 if (!existsSync(join(ROOT, 'index.html'))) {
   console.error(`ephnim-web: no build at ${ROOT} — run \`ableton-ctrl/pi/ephnim update\``)
   process.exit(1)
@@ -79,6 +199,10 @@ function fileFor(urlPath) {
 }
 
 const server = createServer((req, res) => {
+  if ((req.url ?? '').split('?')[0] === '/__ephnim/store') {
+    handleStore(req, res)
+    return
+  }
   if (req.url === '/__ephnim/desktop') {
     // Only the kiosk page asks, with its own header; a page elsewhere could
     // not send that header without a preflight, which is never answered.

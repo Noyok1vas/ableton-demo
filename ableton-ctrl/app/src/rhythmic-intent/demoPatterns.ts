@@ -10,6 +10,7 @@
  * fractions for rolls and swing). Each carries its style's tempo and 4/4;
  * loading one sets the transport to them, like any saved pattern.
  */
+import { mirrorToDevice } from '../deviceStore.ts'
 import { DEFAULT_METER } from '../transport/meter.ts'
 import type { SoundVoiceId } from '../transport/engine.ts'
 import { isRecord, loadSaved } from '../persist.ts'
@@ -198,6 +199,7 @@ export function markDemoPatternsSeeded(): void {
       STORAGE_PREFIX + SEEDED_KEY,
       JSON.stringify({ ids: [...new Set([...seededIds(), ...DEMOS.map((d) => d.id)])] }),
     )
+    mirrorToDevice()
   } catch {
     // No storage: the demos simply arrive again next visit.
   }

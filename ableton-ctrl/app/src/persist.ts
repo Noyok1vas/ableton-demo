@@ -1,9 +1,11 @@
 import { useEffect } from 'react'
+import { mirrorToDevice } from './deviceStore.ts'
 
 /**
  * Saving the instrument between visits.
  *
- * Everything is kept in this browser's localStorage by default, one key per
+ * Everything is kept in this browser's localStorage by default (and, on the
+ * Pi, mirrored to a file on the device — deviceStore.ts), one key per
  * session, and read back once when that session mounts; sessionStorage is
  * there for anything that should last only as long as the tab. (The
  * Collection's temporary half is deliberately in neither — it is cleared on
@@ -40,6 +42,8 @@ export function loadSaved(key: string, area: StorageArea = 'local'): unknown {
 function writeSaved(key: string, value: unknown, area: StorageArea): void {
   try {
     storageFor(area).setItem(PREFIX + key, JSON.stringify(value))
+    // On the Pi, also into the device's own file (deviceStore.ts).
+    if (area === 'local') mirrorToDevice()
   } catch {
     // Full or unavailable — this visit simply won't be remembered.
   }

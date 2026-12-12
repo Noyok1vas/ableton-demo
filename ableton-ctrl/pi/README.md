@@ -175,8 +175,10 @@ echo $XDG_SESSION_TYPE
 | server 挂了自动恢复 | systemd `Restart=always`;kiosk 在 server 回来前一直等待 |
 | 浏览器挂了自动恢复 | `kiosk.sh` 循环:非正常退出 2 s 后重开 |
 
-Kiosk 使用独立的浏览器配置目录 `~/.local/share/ephnim/chromium`,保存的 pattern(localStorage)
-也在这里,重启不丢。
+Kiosk 使用独立的浏览器配置目录 `~/.local/share/ephnim/chromium`。保存的 pattern 除了在浏览器
+的 localStorage 里,还会由本地 server 同步写到 `~/.local/state/ephnim/store.json`(原子写入并
+落盘,旧版本留在 `store.json.bak`)。开机时 App 先从这个文件恢复,所以断电、重启、`ephnim update`、
+重新 build,甚至删掉浏览器配置目录都不会丢。想清空保存的内容,删掉这个文件再 `ephnim restart`。
 
 可选设置写在 `~/.config/ephnim/kiosk.env`(没有就用默认值),改完 `ephnim restart`:
 
