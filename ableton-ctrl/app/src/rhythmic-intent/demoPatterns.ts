@@ -7,9 +7,8 @@
  * deleted, and a new one added here later still arrives on its own.
  *
  * Written on a sixteenth grid over the loop's two bars of 4/4 (steps 0–31,
- * fractions for rolls and swing). The duration is two bars at the style's
- * usual tempo; loading re-times it to whatever tempo is running, so the
- * groove holds at any speed.
+ * fractions for rolls and swing). Each carries its style's tempo and 4/4;
+ * loading one sets the transport to them, like any saved pattern.
  */
 import { DEFAULT_METER } from '../transport/meter.ts'
 import type { SoundVoiceId } from '../transport/engine.ts'
@@ -162,6 +161,7 @@ function toPattern(demo: Demo, savedAt: number): SavedPattern {
     taps,
     duration,
     meter: DEFAULT_METER,
+    bpm: demo.bpm,
     createdAt: savedAt,
     name: demo.name,
     savedAt,

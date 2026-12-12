@@ -411,6 +411,21 @@
   touch-action: manipulation;
 }
 
+.collection-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.collection-meta {
+  flex: none;
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
 .collection-name {
   font-size: 13px;
   font-weight: 700;

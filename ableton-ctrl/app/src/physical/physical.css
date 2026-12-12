@@ -102,6 +102,10 @@ body {
   font-size: 16px;
 }
 
+.phys-screen .collection-meta {
+  font-size: 13px;
+}
+
 .phys-screen .collection-action {
   width: 48px;
   height: 48px;

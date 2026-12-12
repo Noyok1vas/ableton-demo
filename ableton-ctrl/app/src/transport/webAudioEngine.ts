@@ -63,7 +63,7 @@ import { dbToGain, getOutputTone, subscribeOutputTone, type OutputTone } from '.
 /** The master level before the output tone's volume: headroom for the first
     transient of a stack, which slips past the limiter's attack — at 0.85 a
     dense bar still crossed full scale. */
-const MASTER_LEVEL = 0.8
+const MASTER_LEVEL = 1.6 // was 0.8; doubled for the physical demo
 
 /**
  * How far ahead of the clock notes are queued.

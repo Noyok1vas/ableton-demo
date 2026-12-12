@@ -100,6 +100,9 @@ export type CollectionEntry = {
   taps: readonly Tap[]
   duration: number
   meter: Meter
+  /** The tempo it was played at. Loading it brings this tempo and `meter`
+      back to the transport, so a pattern always plays as it was made. */
+  bpm: number
   createdAt: number
 }
 

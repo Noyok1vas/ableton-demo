@@ -29,7 +29,7 @@ import {
   type Tap,
   type TransformParams,
 } from './types.ts'
-import { useSoundEngine } from '../transport/session.tsx'
+import { BPM_MAX, BPM_MIN, useSoundEngine } from '../transport/session.tsx'
 import {
   parseVoice,
   type EngineStatus,
@@ -98,11 +98,18 @@ function parseEntry(raw: unknown): CollectionEntry | null {
   if (duration === null) return null
   const taps = parseTaps(raw.taps, duration, duration)
   if (taps.length === 0) return null
+  const meter = parseMeter(raw.meter) ?? DEFAULT_METER
   return {
     id: raw.id,
     taps,
     duration,
-    meter: parseMeter(raw.meter) ?? DEFAULT_METER,
+    meter,
+    // One saved before entries kept their tempo still knows it: its duration
+    // is two bars of its meter at that tempo.
+    bpm: Math.round(
+      finiteIn(raw.bpm, BPM_MIN, BPM_MAX) ??
+        Math.min(BPM_MAX, Math.max(BPM_MIN, loopDurationFor(1, meter) / duration)),
+    ),
     createdAt: finiteIn(raw.createdAt, 0, Number.MAX_SAFE_INTEGER) ?? Date.now(),
   }
 }
@@ -329,6 +336,8 @@ export function RhythmicIntentSession({ children }: { children: ReactNode }) {
     stopLoop: engineStopLoop,
     setPitch: engineSetPitch,
     onExternalTap,
+    setBpm: setTransportBpm,
+    setMeter: setTransportMeter,
   } = engine
   // The tempo and meter are the transport's; the loop's length follows.
   const meter = engine.meter
@@ -340,6 +349,9 @@ export function RhythmicIntentSession({ children }: { children: ReactNode }) {
 
   const meterRef = useRef(meter)
   meterRef.current = meter
+  const bpm = engine.bpm
+  const bpmRef = useRef(bpm)
+  bpmRef.current = bpm
 
   // Read once, against the loop length this visit opens with.
   const [restored] = useState(() => restoreRhythm(loopDuration))
@@ -381,6 +393,7 @@ export function RhythmicIntentSession({ children }: { children: ReactNode }) {
         taps: [...taps],
         duration: loopDurationRef.current,
         meter: meterRef.current,
+        bpm: bpmRef.current,
         createdAt: Date.now(),
       }
       setTemporary((prev) => [entry, ...prev])
@@ -463,11 +476,11 @@ export function RhythmicIntentSession({ children }: { children: ReactNode }) {
     setTemporary((prev) =>
       prev.map((e) =>
         e.id === selection.id
-          ? { ...e, taps: [...captureTaps], duration: loopDuration, meter }
+          ? { ...e, taps: [...captureTaps], duration: loopDuration, meter, bpm }
           : e,
       ),
     )
-  }, [captureTaps, selection, loopDuration, meter, setSelection])
+  }, [captureTaps, selection, loopDuration, meter, bpm, setSelection])
 
   // A finished pattern always belongs to an entry, so it can always be saved:
   // one restored in a new tab (its temporary entry closed with the old one) or
@@ -689,9 +702,14 @@ export function RhythmicIntentSession({ children }: { children: ReactNode }) {
         entry.taps.map((t) => ({ ...t, time: Math.min(t.time * factor, loopDuration * 0.999999) })),
       )
       setSelection({ kind, id })
+      // …then the transport goes to the pattern's own tempo and meter. The
+      // capture re-times what it holds by the same factor as the loop, which
+      // lands every tap back on the time it was played at.
+      setTransportBpm(entry.bpm)
+      setTransportMeter(() => entry.meter)
       // If the loop is running it keeps running — with the loaded pattern.
     },
-    [saved, temporary, captureLoad, loopDuration, setSelection],
+    [saved, temporary, captureLoad, loopDuration, setSelection, setTransportBpm, setTransportMeter],
   )
 
   const savePattern = useCallback(
@@ -726,6 +744,7 @@ export function RhythmicIntentSession({ children }: { children: ReactNode }) {
         taps: kept.taps,
         duration: kept.duration,
         meter: kept.meter,
+        bpm: kept.bpm,
         createdAt: kept.createdAt,
       }
       setSaved((prev) => prev.filter((e) => e.id !== id))
